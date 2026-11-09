@@ -16,6 +16,7 @@ package mssql_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -24,6 +25,10 @@ import (
 	"github.com/googleapis/mcp-toolbox/internal/sources/mssql"
 	"github.com/googleapis/mcp-toolbox/internal/testutils"
 )
+
+func boolPtr(v bool) *bool {
+	return &v
+}
 
 func TestParseFromYamlMssql(t *testing.T) {
 	tcs := []struct {
@@ -56,13 +61,13 @@ func TestParseFromYamlMssql(t *testing.T) {
 			},
 		},
 		{
-			desc: "with encrypt field",
+			desc: "with encrypt field and numeric port",
 			in: `
 			kind: source
 			name: my-mssql-instance
 			type: mssql
 			host: 0.0.0.0
-			port: my-port
+			port: 1433
 			database: my_db
 			user: my_user
 			password: my_pass
@@ -73,11 +78,139 @@ func TestParseFromYamlMssql(t *testing.T) {
 					Name:     "my-mssql-instance",
 					Type:     mssql.SourceType,
 					Host:     "0.0.0.0",
-					Port:     "my-port",
+					Port:     "1433",
 					Database: "my_db",
 					User:     "my_user",
 					Password: "my_pass",
 					Encrypt:  "strict",
+				},
+			},
+		},
+		{
+			desc: "kerberos AD password mode with all optional fields",
+			in: `
+			kind: source
+			name: my-mssql-krb5-pass
+			type: mssql
+			host: sqlprod01.corp.example.com
+			port: 1433
+			database: FinanceDB
+			user: svc_mcp_reader
+			password: ad_secret_password
+			encrypt: true
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				kdc: dc01.corp.example.com:88
+				krb5ConfigFile: /etc/krb5.conf
+				dnsLookupKdc: false
+				spn: MSSQLSvc/sqlprod01.corp.example.com:1433
+			`,
+			want: map[string]sources.SourceConfig{
+				"my-mssql-krb5-pass": mssql.Config{
+					Name:     "my-mssql-krb5-pass",
+					Type:     mssql.SourceType,
+					Host:     "sqlprod01.corp.example.com",
+					Port:     "1433",
+					Database: "FinanceDB",
+					User:     "svc_mcp_reader",
+					Password: "ad_secret_password",
+					Encrypt:  "true",
+					Kerberos: &mssql.KerberosConfig{
+						Realm:          "CORP.EXAMPLE.COM",
+						KDC:            "dc01.corp.example.com:88",
+						Krb5ConfigFile: "/etc/krb5.conf",
+						DNSLookupKDC:   boolPtr(false),
+						SPN:            "MSSQLSvc/sqlprod01.corp.example.com:1433",
+					},
+				},
+			},
+		},
+		{
+			desc: "kerberos keytabFile mode without password",
+			in: `
+			kind: source
+			name: my-mssql-krb5-keytab-file
+			type: mssql
+			host: sqlprod01.corp.example.com
+			port: 1433
+			database: FinanceDB
+			user: svc_mcp_reader
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				keytabFile: /secrets/svc_mcp_reader.keytab
+			`,
+			want: map[string]sources.SourceConfig{
+				"my-mssql-krb5-keytab-file": mssql.Config{
+					Name:     "my-mssql-krb5-keytab-file",
+					Type:     mssql.SourceType,
+					Host:     "sqlprod01.corp.example.com",
+					Port:     "1433",
+					Database: "FinanceDB",
+					User:     "svc_mcp_reader",
+					Kerberos: &mssql.KerberosConfig{
+						Realm:      "CORP.EXAMPLE.COM",
+						KeytabFile: "/secrets/svc_mcp_reader.keytab",
+					},
+				},
+			},
+		},
+		{
+			desc: "kerberos keytabBase64 mode without password",
+			in: `
+			kind: source
+			name: my-mssql-krb5-keytab-b64
+			type: mssql
+			host: sqlprod01.corp.example.com
+			port: 1433
+			database: FinanceDB
+			user: svc_mcp_reader
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				kdc: dc01.corp.example.com:88
+				keytabBase64: BQIAAABRAAIACkNPUlAuRVhBTVBMRS5DT00=
+				dnsLookupKdc: true
+			`,
+			want: map[string]sources.SourceConfig{
+				"my-mssql-krb5-keytab-b64": mssql.Config{
+					Name:     "my-mssql-krb5-keytab-b64",
+					Type:     mssql.SourceType,
+					Host:     "sqlprod01.corp.example.com",
+					Port:     "1433",
+					Database: "FinanceDB",
+					User:     "svc_mcp_reader",
+					Kerberos: &mssql.KerberosConfig{
+						Realm:        "CORP.EXAMPLE.COM",
+						KDC:          "dc01.corp.example.com:88",
+						KeytabBase64: "BQIAAABRAAIACkNPUlAuRVhBTVBMRS5DT00=",
+						DNSLookupKDC: boolPtr(true),
+					},
+				},
+			},
+		},
+		{
+			desc: "kerberos credCacheFile mode without user or password",
+			in: `
+			kind: source
+			name: my-mssql-krb5-ccache
+			type: mssql
+			host: sqlprod01.corp.example.com
+			port: 1433
+			database: FinanceDB
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				credCacheFile: /tmp/krb5cc_1000
+			`,
+			want: map[string]sources.SourceConfig{
+				"my-mssql-krb5-ccache": mssql.Config{
+					Name:     "my-mssql-krb5-ccache",
+					Type:     mssql.SourceType,
+					Host:     "sqlprod01.corp.example.com",
+					Port:     "1433",
+					Database: "FinanceDB",
+					Kerberos: &mssql.KerberosConfig{
+						Realm:         "CORP.EXAMPLE.COM",
+						CredCacheFile: "/tmp/krb5cc_1000",
+					},
 				},
 			},
 		},
@@ -89,7 +222,7 @@ func TestParseFromYamlMssql(t *testing.T) {
 				t.Fatalf("unable to unmarshal: %s", err)
 			}
 			if !cmp.Equal(tc.want, got) {
-				t.Fatalf("incorrect psarse: want %v, got %v", tc.want, got)
+				t.Fatalf("incorrect parse: want %v, got %v", tc.want, got)
 			}
 		})
 	}
@@ -97,9 +230,9 @@ func TestParseFromYamlMssql(t *testing.T) {
 
 func TestFailParseFromYaml(t *testing.T) {
 	tcs := []struct {
-		desc string
-		in   string
-		err  string
+		desc    string
+		in      string
+		wantErr string
 	}{
 		{
 			desc: "extra field",
@@ -114,10 +247,27 @@ func TestFailParseFromYaml(t *testing.T) {
 			password: my_pass
 			foo: bar
 			`,
-			err: "error unmarshaling source: unable to parse source \"my-mssql-instance\" as \"mssql\": [2:1] unknown field \"foo\"\n   1 | database: my_db\n>  2 | foo: bar\n       ^\n   3 | host: 0.0.0.0\n   4 | name: my-mssql-instance\n   5 | password: my_pass\n   6 | ",
+			wantErr: `unknown field "foo"`,
 		},
 		{
-			desc: "missing required field",
+			desc: "extra field in kerberos block",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: my_user
+			password: my_pass
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				unknownKrbField: true
+			`,
+			wantErr: `unknown field "unknownKrbField"`,
+		},
+		{
+			desc: "missing password when kerberos is nil",
 			in: `
 			kind: source
 			name: my-mssql-instance
@@ -127,7 +277,198 @@ func TestFailParseFromYaml(t *testing.T) {
 			database: my_db
 			user: my_user
 			`,
-			err: "error unmarshaling source: unable to parse source \"my-mssql-instance\" as \"mssql\": Key: 'Config.Password' Error:Field validation for 'Password' failed on the 'required' tag",
+			wantErr: "password is required when kerberos is not configured",
+		},
+		{
+			desc: "missing user when kerberos is nil",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: my-port
+			database: my_db
+			password: my_pass
+			`,
+			wantErr: "user is required when kerberos is not configured",
+		},
+		{
+			desc: "kerberos missing realm",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			password: my_pass
+			kerberos:
+				kdc: dc01.corp.example.com:88
+			`,
+			wantErr: "kerberos.realm is required",
+		},
+		{
+			desc: "kerberos missing credentials",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+			`,
+			wantErr: "kerberos authentication requires credentials",
+		},
+		{
+			desc: "kerberos mutually exclusive keytabFile and keytabBase64",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				keytabFile: /secrets/svc.keytab
+				keytabBase64: BQIAAABRAAIA
+			`,
+			wantErr: "kerberos.keytabFile and kerberos.keytabBase64 are mutually exclusive",
+		},
+		{
+			desc: "kerberos ambiguous password and keytabFile",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			password: secret
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				keytabFile: /secrets/svc.keytab
+			`,
+			wantErr: "ambiguous kerberos credentials",
+		},
+		{
+			desc: "kerberos ambiguous password and credCacheFile",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			password: secret
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				credCacheFile: /tmp/krb5cc_1000
+			`,
+			wantErr: "ambiguous kerberos credentials",
+		},
+		{
+			desc: "kerberos ambiguous keytabFile and credCacheFile",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				keytabFile: /secrets/svc.keytab
+				credCacheFile: /tmp/krb5cc_1000
+			`,
+			wantErr: "ambiguous kerberos credentials",
+		},
+		{
+			desc: "kerberos keytab mode missing user",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				keytabFile: /secrets/svc.keytab
+			`,
+			wantErr: "user is required when using kerberos password or keytab authentication",
+		},
+		{
+			desc: "kerberos password mode missing user",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			password: secret
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+			`,
+			wantErr: "user is required when using kerberos password or keytab authentication",
+		},
+		{
+			desc: "kerberos realm newline injection",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			password: secret
+			kerberos:
+				realm: "CORP.EXAMPLE.COM\n  allow_weak_crypto = true"
+			`,
+			wantErr: "kerberos.realm must not contain control characters or newlines",
+		},
+		{
+			desc: "kerberos kdc newline injection",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			password: secret
+			kerberos:
+				realm: CORP.EXAMPLE.COM
+				kdc: "dc01.corp.example.com:88\n  }\n[libdefaults]"
+			`,
+			wantErr: "kerberos.kdc must not contain control characters or newlines",
+		},
+		{
+			desc: "kerberos realm delimiter injection",
+			in: `
+			kind: source
+			name: my-mssql-instance
+			type: mssql
+			host: 0.0.0.0
+			port: 1433
+			database: my_db
+			user: svc_mcp_reader
+			password: secret
+			kerberos:
+				realm: "CORP.EXAMPLE.COM#injected"
+			`,
+			wantErr: "kerberos.realm contains invalid whitespace or delimiter characters",
 		},
 	}
 	for _, tc := range tcs {
@@ -137,8 +478,8 @@ func TestFailParseFromYaml(t *testing.T) {
 				t.Fatalf("expect parsing to fail")
 			}
 			errStr := err.Error()
-			if errStr != tc.err {
-				t.Fatalf("unexpected error: got %q, want %q", errStr, tc.err)
+			if !strings.Contains(errStr, tc.wantErr) {
+				t.Fatalf("unexpected error: got %q, want substring %q", errStr, tc.wantErr)
 			}
 		})
 	}

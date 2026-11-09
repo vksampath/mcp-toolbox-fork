@@ -603,6 +603,21 @@ variables for each source.
 * Spanner - setup in the test project
   * The Cloud Build service account is a user
 * SQL Server - setup in the test project using a Cloud SQL instance
+  * Kerberos E2E tests (`TestMSSQLKerberosE2E` in `tests/mssql`) run against
+    ephemeral `testcontainers-go` images (`krb5-ad-dc` and `krb5-mssql`) pulled
+    from Artifact Registry. To build or refresh those images for base-image/CVE
+    upgrades, run `.ci/mssql_kerberos/build_images.sh` or schedule
+    [`.ci/mssql_kerberos/build_images.cloudbuild.yaml`](./.ci/mssql_kerberos/build_images.cloudbuild.yaml)
+    (e.g., biweekly or monthly; builds pass `--pull --no-cache` and run
+    `apt-get upgrade -y`). Configure an Artifact Registry cleanup policy to
+    delete untagged digests older than 1 day while keeping tagged images so
+    superseded digests do not retain stale CVE alerts. Note that on Ubuntu 24.04
+    base images (`krb5-mssql`), Artifact Analysis may report `CVE-2026-41990` on
+    `libgcrypt20 1.10.3` due to Ubuntu Pro `fips-updates` metadata; standard
+    Ubuntu 24.04 `1.10.3` is not affected (Dilithium code is absent) and no
+    public `apt` upgrade exists until Microsoft promotes SQL Server `2025-latest`
+    to Ubuntu 26.04. Override the image URIs locally with `MSSQL_KRB5_AD_IMAGE`
+    and `MSSQL_KRB5_MSSQL_IMAGE`.
 * SQLite -  setup in the integration test, where we create a temporary database
   file
 
